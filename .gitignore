@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Build output
+dist/
+frontend/dist/
+src-tauri/target/
+
+# Database files
+*.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Kiro
+.kiro/
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs
+*.log
+
+# Lock files (keep package-lock.json for reproducible builds)
+Cargo.lock
+
+# Tauri generated
+src-tauri/gen/
+
+# Test regression files
+src-tauri/proptest-regressions/
+
+# Environment
+.env
+.env.local
