@@ -14,7 +14,11 @@ mod scanner;
 mod rule_engine;
 mod watcher;
 
+use std::sync::Arc;
 use tauri::Manager;
+
+/// 应用状态：数据库路径
+pub struct DbPath(pub String);
 
 fn main() {
     // 初始化日志
@@ -47,8 +51,8 @@ fn main() {
                 )) as Box<dyn std::error::Error>);
             }
             
-            // 将数据库路径存储在应用状态中
-            app.manage(std::sync::Arc::new(db_path_str));
+            // 将数据库路径存储在应用状态中（使用自定义类型）
+            app.manage(DbPath(db_path_str));
             
             // 获取主窗口并嵌入到桌面层级
             #[cfg(target_os = "windows")]
@@ -93,10 +97,27 @@ fn main() {
                 if let Err(e) = platform.hide_system_icons() {
                     tracing::warn!("隐藏系统桌面图标失败: {}", e);
                 }
+                
+                // 将平台适配器存储到状态中，以便退出时恢复
+                app.manage(Arc::new(platform));
             }
             
             tracing::info!("Desktop Fences Manager 初始化完成");
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // 应用退出时恢复系统桌面图标
+            if let tauri::WindowEvent::Destroyed = event {
+                #[cfg(target_os = "windows")]
+                {
+                    use platform::DesktopEmbedding;
+                    if let Some(platform) = window.app_handle().try_state::<Arc<Box<dyn DesktopEmbedding + Send + Sync>>>() {
+                        if let Err(e) = platform.show_system_icons() {
+                            tracing::error!("恢复系统桌面图标失败: {}", e);
+                        }
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             // 图标相关命令
@@ -112,6 +133,11 @@ fn main() {
             ipc::commands::get_fence_resize_config,
             ipc::commands::toggle_fence_collapse,
             ipc::commands::update_fence_position,
+            
+            // 新增：数据加载命令
+            ipc::commands::scan_desktop_icons,
+            ipc::commands::get_fences,
+            ipc::commands::delete_fence,
         ])
         .run(tauri::generate_context!())
         .expect("启动 Tauri 应用失败");

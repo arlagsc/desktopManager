@@ -949,6 +949,211 @@ pub async fn update_fence_position(
     })
 }
 
+// ============================================
+// 数据加载命令（前端启动时调用）
+// ============================================
+
+/// 扫描桌面图标结果（用于前端）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScanDesktopIconsResponse {
+    pub icons: Vec<DesktopIconResponse>,
+    pub total_count: usize,
+    pub truncated: bool,
+}
+
+/// 前端使用的图标数据
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DesktopIconResponse {
+    pub id: String,
+    pub path: String,
+    pub name: String,
+    pub icon_type: String,
+    pub position: Position,
+    pub size: String,
+    pub is_selected: bool,
+    pub is_shortcut: bool,
+    pub file_size: u64,
+    pub modified_at: String,
+}
+
+/// 扫描桌面图标命令
+/// 
+/// 扫描用户桌面目录，返回文件列表。
+/// 
+/// **验证: 需求 4.1-4.7**
+#[tauri::command]
+pub async fn scan_desktop_icons() -> Result<ScanDesktopIconsResponse, String> {
+    use crate::scanner::FileSystemScanner;
+    
+    let scanner = FileSystemScanner::new();
+    
+    let result = scanner.scan_desktop()
+        .map_err(|e| format!("扫描桌面失败: {}", e))?;
+    
+    // 将 FileInfo 转换为前端需要的 DesktopIconResponse
+    let grid_spacing = 90; // 图标网格间距
+    let icons: Vec<DesktopIconResponse> = result.files
+        .iter()
+        .enumerate()
+        .map(|(i, file)| {
+            // 计算网格位置（每行约 10 个图标）
+            let col = i % 10;
+            let row = i / 10;
+            
+            let icon_type = if file.is_directory {
+                "folder".to_string()
+            } else if file.is_shortcut {
+                "shortcut".to_string()
+            } else {
+                "file".to_string()
+            };
+            
+            let modified_at = file.modified_time
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| {
+                    chrono::DateTime::from_timestamp(d.as_secs() as i64, 0)
+                        .map(|dt| dt.to_rfc3339())
+                        .unwrap_or_default()
+                })
+                .unwrap_or_default();
+            
+            DesktopIconResponse {
+                id: format!("icon-{}", uuid::Uuid::new_v4()),
+                path: file.path.to_string_lossy().to_string(),
+                name: file.name.clone(),
+                icon_type,
+                position: Position::new(
+                    50 + (col as i32) * grid_spacing,
+                    50 + (row as i32) * grid_spacing,
+                ),
+                size: "medium".to_string(),
+                is_selected: false,
+                is_shortcut: file.is_shortcut,
+                file_size: file.size,
+                modified_at,
+            }
+        })
+        .collect();
+    
+    Ok(ScanDesktopIconsResponse {
+        total_count: result.total_count,
+        truncated: result.truncated,
+        icons,
+    })
+}
+
+/// 栅栏响应（用于前端）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FenceResponse {
+    pub id: String,
+    pub name: String,
+    pub bounds: FenceBounds,
+    pub is_collapsed: bool,
+    pub expanded_height: u32,
+    pub monitor_id: u32,
+    pub icons: Vec<String>,
+    pub sort_rule: String,
+    pub auto_rules: Vec<String>,
+    pub background_color: Option<ColorResponse>,
+    pub title_bar_height: u32,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FenceBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ColorResponse {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+/// 获取所有栅栏命令
+/// 
+/// 从数据库加载所有栅栏数据。
+#[tauri::command]
+pub async fn get_fences(
+    db_path: tauri::State<'_, crate::DbPath>,
+) -> Result<Vec<FenceResponse>, String> {
+    use crate::database::fences::FenceStore;
+    
+    let conn = crate::database::get_connection(&db_path.0)
+        .map_err(|e| e.to_string())?;
+    
+    let fences = FenceStore::get_all(&conn)
+        .map_err(|e| e.to_string())?;
+    
+    let now = chrono::Utc::now().to_rfc3339();
+    
+    let response: Vec<FenceResponse> = fences
+        .into_iter()
+        .map(|fence| {
+            let bg_color = fence.background_color.map(|c| ColorResponse {
+                r: c.r,
+                g: c.g,
+                b: c.b,
+                a: c.a,
+            });
+            
+            let sort_rule = serde_json::to_string(&fence.sort_rule)
+                .unwrap_or_else(|_| "\"name_asc\"".to_string());
+            
+            FenceResponse {
+                id: fence.id,
+                name: fence.name,
+                bounds: FenceBounds {
+                    x: fence.bounds.x,
+                    y: fence.bounds.y,
+                    width: fence.bounds.width,
+                    height: fence.bounds.height,
+                },
+                is_collapsed: fence.is_collapsed,
+                expanded_height: fence.expanded_height,
+                monitor_id: fence.monitor_id,
+                icons: fence.icons,
+                sort_rule,
+                auto_rules: fence.auto_rules,
+                background_color: bg_color,
+                title_bar_height: DEFAULT_TITLE_BAR_HEIGHT,
+                created_at: now.clone(),
+                updated_at: now.clone(),
+            }
+        })
+        .collect();
+    
+    Ok(response)
+}
+
+/// 删除栅栏命令
+/// 
+/// 从数据库中删除指定栅栏。
+#[tauri::command]
+pub async fn delete_fence(
+    fence_id: FenceId,
+    db_path: tauri::State<'_, crate::DbPath>,
+) -> Result<DeleteFenceResult, String> {
+    use crate::database::fences::FenceStore;
+    
+    let conn = crate::database::get_connection(&db_path.0)
+        .map_err(|e| e.to_string())?;
+    
+    match FenceStore::delete(&conn, &fence_id) {
+        Ok(()) => Ok(DeleteFenceResult { success: true }),
+        Err(e) => {
+            tracing::error!("删除栅栏失败: {}", e);
+            Ok(DeleteFenceResult { success: false })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

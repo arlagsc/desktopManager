@@ -469,6 +469,103 @@ export const fenceIpc = {
 };
 
 // ============================================
+// 数据加载功能（启动时调用）
+// ============================================
+
+/**
+ * 扫描桌面图标结果
+ */
+export interface ScanDesktopIconsResult {
+  icons: {
+    id: string;
+    path: string;
+    name: string;
+    iconType: string;
+    position: { x: number; y: number };
+    size: string;
+    isSelected: boolean;
+    isShortcut: boolean;
+    fileSize: number;
+    modifiedAt: string;
+  }[];
+  totalCount: number;
+  truncated: boolean;
+}
+
+/**
+ * 栅栏响应数据
+ */
+export interface FenceData {
+  id: string;
+  name: string;
+  bounds: { x: number; y: number; width: number; height: number };
+  isCollapsed: boolean;
+  expandedHeight: number;
+  monitorId: number;
+  icons: string[];
+  sortRule: string;
+  autoRules: string[];
+  backgroundColor: { r: number; g: number; b: number; a: number } | null;
+  titleBarHeight: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * 扫描桌面图标
+ * 
+ * 启动时扫描桌面目录，获取所有文件和文件夹。
+ * 
+ * **验证: 需求 4.1-4.7**
+ */
+export async function scanDesktopIcons(): Promise<ScanDesktopIconsResult> {
+  try {
+    const result = await invoke<ScanDesktopIconsResult>('scan_desktop_icons');
+    return result;
+  } catch (error) {
+    console.error('扫描桌面图标失败:', error);
+    return { icons: [], totalCount: 0, truncated: false };
+  }
+}
+
+/**
+ * 获取所有栅栏
+ * 
+ * 从数据库加载所有栅栏配置。
+ */
+export async function getFences(): Promise<FenceData[]> {
+  try {
+    const result = await invoke<FenceData[]>('get_fences');
+    return result;
+  } catch (error) {
+    console.error('获取栅栏列表失败:', error);
+    return [];
+  }
+}
+
+/**
+ * 删除栅栏
+ */
+export async function deleteFence(fenceId: string): Promise<{ success: boolean }> {
+  try {
+    const result = await invoke<{ success: boolean }>('delete_fence', { fenceId });
+    return result;
+  } catch (error) {
+    console.error('删除栅栏失败:', error);
+    return { success: false };
+  }
+}
+
+/**
+ * 导出数据加载 IPC 函数
+ */
+export const dataIpc = {
+  scanDesktopIcons,
+  getFences,
+  deleteFence,
+};
+
+// ============================================
 // 围栏折叠/展开功能（需求 12.1-12.6）
 // ============================================
 
